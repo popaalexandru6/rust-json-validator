@@ -1,0 +1,234 @@
+#[derive(Debug)]
+pub struct ValidationError {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+
+impl ValidationError {
+    pub fn print(&self) {
+        println!(
+            "  -> Error at line {}, column {}: {}",
+            self.line, self.column, self.message
+        );
+    }
+}
+
+struct JsonParser {
+    chars: Vec<char>,
+    pos: usize,
+    line: usize,
+    column: usize,
+}
+
+impl JsonParser {
+    fn new(input: &str) -> JsonParser {
+        JsonParser {
+            chars: input.chars().collect(),
+            pos: 0,
+            line: 1,
+            column: 1,
+        }
+    }
+
+    fn peek(&self) -> Option<char> {
+        if self.pos < self.chars.len() {
+            Some(self.chars[self.pos])
+        } else {
+            None
+        }
+    }
+
+    fn advance(&mut self) -> Option<char> {
+        if self.pos < self.chars.len() {
+            let ch = self.chars[self.pos];
+            self.pos += 1;
+            if ch == '\n' {
+                self.line += 1;
+                self.column = 1;
+            } else {
+                self.column += 1;
+            }
+            Some(ch)
+        } else {
+            None
+        }
+    }
+
+    fn skip_whitespace(&mut self) {
+        while let Some(ch) = self.peek() {
+            if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn make_error(&self, msg: &str) -> ValidationError {
+        ValidationError {
+            line: self.line,
+            column: self.column,
+            message: msg.to_string(),
+        }
+    }
+
+    fn parse_value(&mut self) -> Result<(), ValidationError> {
+        self.skip_whitespace();
+
+        match self.peek() {
+            Some('"') => self.parse_string(),
+            Some('t') => self.parse_literal("true"),
+            Some('f') => self.parse_literal("false"),
+            Some('n') => self.parse_literal("null"),
+            Some('-' | '0'..='9') => self.parse_number(),
+            Some('{') | Some('[') => {
+                Err(self.make_error("Objects and arrays are not implemented yet"))
+            }
+            Some(ch) => {
+                let msg = format!("Unexpected character: '{}'", ch);
+                Err(self.make_error(&msg))
+            }
+            None => Err(self.make_error("Unexpected end of input (expected a JSON value)")),
+        }
+    }
+
+    fn parse_literal(&mut self, expected: &str) -> Result<(), ValidationError> {
+        for exp_ch in expected.chars() {
+            match self.peek() {
+                Some(ch) if ch == exp_ch => {
+                    self.advance();
+                }
+                _ => {
+                    let msg = format!("Invalid token (expected '{}')", expected);
+                    return Err(self.make_error(&msg));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn parse_string(&mut self) -> Result<(), ValidationError> {
+        self.advance(); // consume opening '"'
+
+        loop {
+            match self.peek() {
+                Some('"') => {
+                    self.advance(); // consume closing '"'
+                    return Ok(());
+                }
+                Some('\\') => {
+                    self.advance(); // consume '\'
+                    match self.peek() {
+                        Some('"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't') => {
+                            self.advance();
+                        }
+                        Some('u') => {
+                            self.advance(); // consume 'u'
+                            for _ in 0..4 {
+                                match self.peek() {
+                                    Some(h) if h.is_ascii_hexdigit() => {
+                                        self.advance();
+                                    }
+                                    _ => {
+                                        return Err(self.make_error(
+                                            "Invalid Unicode \\u escape (expected 4 hex digits)",
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                        Some(esc) => {
+                            let msg = format!("Invalid escape sequence: '\\{}'", esc);
+                            return Err(self.make_error(&msg));
+                        }
+                        None => {
+                            return Err(self.make_error("Unexpected end of input after '\\'"));
+                        }
+                    }
+                }
+                Some(ch) if (ch as u32) < 32 => {
+                    return Err(self.make_error("Unescaped control character inside JSON string"));
+                }
+                Some(_) => {
+                    self.advance();
+                }
+                None => {
+                    return Err(self.make_error("Unterminated string (missing closing '\"')"));
+                }
+            }
+        }
+    }
+
+    fn parse_number(&mut self) -> Result<(), ValidationError> {
+        // Optional minus sign
+        if self.peek() == Some('-') {
+            self.advance();
+        }
+
+        // Integer part (leading zeros like 01 are forbidden in JSON)
+        match self.peek() {
+            Some('0') => {
+                self.advance();
+                if let Some('0'..='9') = self.peek() {
+                    return Err(self.make_error("Leading zeros are not allowed in JSON numbers"));
+                }
+            }
+            Some('1'..='9') => {
+                while let Some('0'..='9') = self.peek() {
+                    self.advance();
+                }
+            }
+            _ => return Err(self.make_error("Invalid number (expected a digit)")),
+        }
+
+        if self.peek() == Some('.') {
+            self.advance();
+            match self.peek() {
+                Some('0'..='9') => {
+                    while let Some('0'..='9') = self.peek() {
+                        self.advance();
+                    }
+                }
+                _ => return Err(self.make_error("Expected at least one digit after '.'")),
+            }
+        }
+
+        if self.peek() == Some('e') || self.peek() == Some('E') {
+            self.advance();
+            if self.peek() == Some('+') || self.peek() == Some('-') {
+                self.advance();
+            }
+            match self.peek() {
+                Some('0'..='9') => {
+                    while let Some('0'..='9') = self.peek() {
+                        self.advance();
+                    }
+                }
+                _ => return Err(self.make_error("Expected at least one digit in exponent")),
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// Public entry point called from main.rs
+pub fn validate_json(input: &str) -> Result<(), ValidationError> {
+    let mut parser = JsonParser::new(input);
+    parser.skip_whitespace();
+
+    if parser.peek().is_none() {
+        return Err(parser.make_error("Input is empty (no JSON content found)"));
+    }
+
+    parser.parse_value()?;
+    parser.skip_whitespace();
+
+    if let Some(ch) = parser.peek() {
+        let msg = format!("Unexpected trailing character after JSON value: '{}'", ch);
+        return Err(parser.make_error(&msg));
+    }
+
+    Ok(())
+}

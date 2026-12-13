@@ -1,3 +1,5 @@
+mod validator;
+
 use std::env;
 use std::fs;
 
@@ -39,10 +41,13 @@ fn main() {
         }
     };
 
-    println!("Source: {}", label);
-    println!(
-        "Loaded input ({} characters):\n{}",
-        content.chars().count(),
-        content
-    );
+    match validator::validate_json(&content) {
+        Ok(()) => {
+            println!("VALID: {}", label);
+        }
+        Err(err) => {
+            println!("INVALID: {}", label);
+            err.print();
+        }
+    }
 }
