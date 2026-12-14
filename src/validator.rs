@@ -1,3 +1,5 @@
+const MAX_DEPTH: usize = 128;
+
 #[derive(Debug)]
 pub struct ValidationError {
     pub line: usize,
@@ -19,6 +21,7 @@ struct JsonParser {
     pos: usize,
     line: usize,
     column: usize,
+    depth: usize,
 }
 
 impl JsonParser {
@@ -28,9 +31,11 @@ impl JsonParser {
             pos: 0,
             line: 1,
             column: 1,
+            depth: 0,
         }
     }
 
+    // Look at the current character without moving the cursor
     fn peek(&self) -> Option<char> {
         if self.pos < self.chars.len() {
             Some(self.chars[self.pos])
@@ -39,6 +44,7 @@ impl JsonParser {
         }
     }
 
+    // Consume the current character and update counters
     fn advance(&mut self) -> Option<char> {
         if self.pos < self.chars.len() {
             let ch = self.chars[self.pos];
@@ -55,6 +61,7 @@ impl JsonParser {
         }
     }
 
+    // Skip spaces, tabs, and newlines
     fn skip_whitespace(&mut self) {
         while let Some(ch) = self.peek() {
             if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
@@ -77,20 +84,125 @@ impl JsonParser {
         self.skip_whitespace();
 
         match self.peek() {
+            Some('{') => self.parse_object(),
+            Some('[') => self.parse_array(),
             Some('"') => self.parse_string(),
             Some('t') => self.parse_literal("true"),
             Some('f') => self.parse_literal("false"),
             Some('n') => self.parse_literal("null"),
             Some('-' | '0'..='9') => self.parse_number(),
-            Some('{') | Some('[') => {
-                Err(self.make_error("Objects and arrays are not implemented yet"))
-            }
             Some(ch) => {
                 let msg = format!("Unexpected character: '{}'", ch);
                 Err(self.make_error(&msg))
             }
             None => Err(self.make_error("Unexpected end of input (expected a JSON value)")),
         }
+    }
+
+    fn parse_object(&mut self) -> Result<(), ValidationError> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return Err(self.make_error("Maximum nesting depth exceeded"));
+        }
+
+        self.advance(); 
+        self.skip_whitespace();
+
+        // Handle empty object: {}
+        if self.peek() == Some('}') {
+            self.advance();
+            self.depth -= 1;
+            return Ok(());
+        }
+
+        loop {
+            self.skip_whitespace();
+
+            if self.peek() != Some('"') {
+                return Err(self.make_error("Object keys must be double-quoted strings"));
+            }
+            self.parse_string()?;
+
+            self.skip_whitespace();
+
+            if self.peek() != Some(':') {
+                return Err(self.make_error("Expected ':' after object key"));
+            }
+            self.advance(); // consume ':'
+
+            self.parse_value()?;
+            self.skip_whitespace();
+
+            match self.peek() {
+                Some(',') => {
+                    self.advance(); // consume ','
+                    self.skip_whitespace();
+                    if self.peek() == Some('}') {
+                        return Err(self.make_error("Trailing comma before '}'"));
+                    }
+                }
+                Some('}') => {
+                    self.advance(); // consume closing '}'
+                    break;
+                }
+                Some(ch) => {
+                    let msg = format!("Expected ',' or '}}' in object, found '{}'", ch);
+                    return Err(self.make_error(&msg));
+                }
+                None => {
+                    return Err(self.make_error("Unterminated object (missing '}')"));
+                }
+            }
+        }
+
+        self.depth -= 1;
+        Ok(())
+    }
+
+    fn parse_array(&mut self) -> Result<(), ValidationError> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return Err(self.make_error("Maximum nesting depth exceeded"));
+        }
+
+        self.advance(); // consume opening '['
+        self.skip_whitespace();
+
+        // Handle empty array: []
+        if self.peek() == Some(']') {
+            self.advance();
+            self.depth -= 1;
+            return Ok(());
+        }
+
+        loop {
+            self.parse_value()?;
+            self.skip_whitespace();
+
+            match self.peek() {
+                Some(',') => {
+                    self.advance(); // consume ','
+                    self.skip_whitespace();
+                    if self.peek() == Some(']') {
+                        return Err(self.make_error("Trailing comma before ']'"));
+                    }
+                }
+                Some(']') => {
+                    self.advance(); // consume closing ']'
+                    break;
+                }
+                Some(ch) => {
+                    let msg = format!("Expected ',' or ']' in array, found '{}'", ch);
+                    return Err(self.make_error(&msg));
+                }
+                None => {
+                    return Err(self.make_error("Unterminated array (missing ']')"));
+                }
+            }
+        }
+
+        self.depth -= 1;
+        Ok(())
     }
 
     fn parse_literal(&mut self, expected: &str) -> Result<(), ValidationError> {
@@ -161,12 +273,10 @@ impl JsonParser {
     }
 
     fn parse_number(&mut self) -> Result<(), ValidationError> {
-        // Optional minus sign
         if self.peek() == Some('-') {
             self.advance();
         }
 
-        // Integer part (leading zeros like 01 are forbidden in JSON)
         match self.peek() {
             Some('0') => {
                 self.advance();
@@ -213,7 +323,6 @@ impl JsonParser {
     }
 }
 
-/// Public entry point called from main.rs
 pub fn validate_json(input: &str) -> Result<(), ValidationError> {
     let mut parser = JsonParser::new(input);
     parser.skip_whitespace();

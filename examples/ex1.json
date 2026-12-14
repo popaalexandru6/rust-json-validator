@@ -1,0 +1,17 @@
+{
+  "project": "rust-json-validator",
+  "version": 1.0,
+  "is_valid": true,
+  "author": {
+    "name": "Constantin",
+    "age": 21
+  },
+  "features": [
+    "objects",
+    "arrays",
+    "strings",
+    "numbers",
+    "booleans",
+    null
+  ]
+}
