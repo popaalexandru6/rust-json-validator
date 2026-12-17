@@ -35,7 +35,6 @@ impl JsonParser {
         }
     }
 
-    // Look at the current character without moving the cursor
     fn peek(&self) -> Option<char> {
         if self.pos < self.chars.len() {
             Some(self.chars[self.pos])
@@ -44,7 +43,6 @@ impl JsonParser {
         }
     }
 
-    // Consume the current character and update counters
     fn advance(&mut self) -> Option<char> {
         if self.pos < self.chars.len() {
             let ch = self.chars[self.pos];
@@ -61,7 +59,6 @@ impl JsonParser {
         }
     }
 
-    // Skip spaces, tabs, and newlines
     fn skip_whitespace(&mut self) {
         while let Some(ch) = self.peek() {
             if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
@@ -108,7 +105,6 @@ impl JsonParser {
         self.advance(); 
         self.skip_whitespace();
 
-        // Handle empty object: {}
         if self.peek() == Some('}') {
             self.advance();
             self.depth -= 1;
@@ -128,21 +124,21 @@ impl JsonParser {
             if self.peek() != Some(':') {
                 return Err(self.make_error("Expected ':' after object key"));
             }
-            self.advance(); // consume ':'
+            self.advance(); 
 
             self.parse_value()?;
             self.skip_whitespace();
 
             match self.peek() {
                 Some(',') => {
-                    self.advance(); // consume ','
+                    self.advance(); 
                     self.skip_whitespace();
                     if self.peek() == Some('}') {
                         return Err(self.make_error("Trailing comma before '}'"));
                     }
                 }
                 Some('}') => {
-                    self.advance(); // consume closing '}'
+                    self.advance(); 
                     break;
                 }
                 Some(ch) => {
@@ -165,10 +161,9 @@ impl JsonParser {
             return Err(self.make_error("Maximum nesting depth exceeded"));
         }
 
-        self.advance(); // consume opening '['
+        self.advance(); 
         self.skip_whitespace();
 
-        // Handle empty array: []
         if self.peek() == Some(']') {
             self.advance();
             self.depth -= 1;
@@ -181,14 +176,14 @@ impl JsonParser {
 
             match self.peek() {
                 Some(',') => {
-                    self.advance(); // consume ','
+                    self.advance(); 
                     self.skip_whitespace();
                     if self.peek() == Some(']') {
                         return Err(self.make_error("Trailing comma before ']'"));
                     }
                 }
                 Some(']') => {
-                    self.advance(); // consume closing ']'
+                    self.advance(); 
                     break;
                 }
                 Some(ch) => {
@@ -221,22 +216,22 @@ impl JsonParser {
     }
 
     fn parse_string(&mut self) -> Result<(), ValidationError> {
-        self.advance(); // consume opening '"'
+        self.advance(); 
 
         loop {
             match self.peek() {
                 Some('"') => {
-                    self.advance(); // consume closing '"'
+                    self.advance(); 
                     return Ok(());
                 }
                 Some('\\') => {
-                    self.advance(); // consume '\'
+                    self.advance(); 
                     match self.peek() {
                         Some('"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't') => {
                             self.advance();
                         }
                         Some('u') => {
-                            self.advance(); // consume 'u'
+                            self.advance(); 
                             for _ in 0..4 {
                                 match self.peek() {
                                     Some(h) if h.is_ascii_hexdigit() => {

@@ -1,7 +1,7 @@
 CLI mini JSON validator
 
 Validates full JSON syntax according to JSON specifications:
-
+q
 Objects
 Arrays
 String
